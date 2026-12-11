@@ -1,0 +1,13 @@
+project_id = "dzvisvnzicsjdgvmjwhi"
+
+[functions.process-image]
+verify_jwt = false
+
+[functions.delete-entity-images]
+verify_jwt = false
+
+[functions.send-notification]
+verify_jwt = false
+
+[functions.manage-team]
+verify_jwt = true
