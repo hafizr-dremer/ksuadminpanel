@@ -42,10 +42,31 @@ interface GatewayFormData {
   additional_info: Record<string, string>;
 }
 
+interface CheckoutPaymentMethods {
+  cod_enabled: boolean;
+  cod_advance_enabled: boolean;
+  cod_advance_type: 'percentage' | 'amount';
+  cod_advance_value: number;
+  manual_enabled: boolean;
+  manual_instructions: string;
+}
+
+const DEFAULT_CHECKOUT_PAYMENT_METHODS: CheckoutPaymentMethods = {
+  cod_enabled: true,
+  cod_advance_enabled: false,
+  cod_advance_type: 'percentage',
+  cod_advance_value: 20,
+  manual_enabled: false,
+  manual_instructions: 'Send the payment and enter your transaction ID.',
+};
+
 export default function Billing() {
   const { toast } = useToast();
   const [gateways, setGateways] = useState<PaymentGateway[]>([]);
   const [loading, setLoading] = useState(true);
+  const [paymentMethods, setPaymentMethods] = useState<CheckoutPaymentMethods>(DEFAULT_CHECKOUT_PAYMENT_METHODS);
+  const [paymentMethodsLoading, setPaymentMethodsLoading] = useState(true);
+  const [paymentMethodsSaving, setPaymentMethodsSaving] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingGateway, setEditingGateway] = useState<PaymentGateway | null>(null);
   const [formData, setFormData] = useState<GatewayFormData>({
@@ -60,7 +81,62 @@ export default function Billing() {
 
   useEffect(() => {
     fetchGateways();
+    fetchPaymentMethods();
   }, []);
+
+  const fetchPaymentMethods = async () => {
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('value')
+      .eq('key', 'checkout_payment_methods')
+      .maybeSingle();
+    if (error) {
+      toast({ title: 'Error', description: 'Failed to load checkout payment methods', variant: 'destructive' });
+    } else if (data?.value) {
+      const raw = data.value as Record<string, unknown>;
+      const value = (raw.value && typeof raw.value === 'object' ? raw.value : raw) as Record<string, unknown>;
+      setPaymentMethods({
+        cod_enabled: typeof value.cod_enabled === 'boolean' ? value.cod_enabled : true,
+        cod_advance_enabled: typeof value.cod_advance_enabled === 'boolean' ? value.cod_advance_enabled : false,
+        cod_advance_type: value.cod_advance_type === 'amount' ? 'amount' : 'percentage',
+        cod_advance_value: Number(value.cod_advance_value) >= 0 ? Number(value.cod_advance_value) : 20,
+        manual_enabled: typeof value.manual_enabled === 'boolean' ? value.manual_enabled : false,
+        manual_instructions: typeof value.manual_instructions === 'string'
+          ? value.manual_instructions
+          : DEFAULT_CHECKOUT_PAYMENT_METHODS.manual_instructions,
+      });
+    }
+    setPaymentMethodsLoading(false);
+  };
+
+  const savePaymentMethods = async () => {
+    setPaymentMethodsSaving(true);
+    const value = {
+      ...paymentMethods,
+      cod_advance_value: paymentMethods.cod_advance_type === 'percentage'
+        ? Math.min(100, Math.max(0, Number(paymentMethods.cod_advance_value)))
+        : Math.max(0, Number(paymentMethods.cod_advance_value)),
+    };
+    let error: { message: string; code?: string } | null = null;
+    const rpcResult = await supabase.rpc('save_checkout_payment_methods', { p_value: value });
+    if (rpcResult.error) {
+      if (rpcResult.error.code === 'PGRST202') {
+        const fallback = await supabase
+          .from('site_settings')
+          .upsert({ key: 'checkout_payment_methods', value }, { onConflict: 'key' });
+        error = fallback.error;
+      } else {
+        error = rpcResult.error;
+      }
+    }
+    setPaymentMethodsSaving(false);
+    if (error) {
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+    } else {
+      setPaymentMethods(value);
+      toast({ title: 'Success', description: 'Checkout payment methods saved' });
+    }
+  };
 
   const fetchGateways = async () => {
     try {
@@ -209,6 +285,8 @@ export default function Billing() {
         return <Smartphone className="h-5 w-5" />;
       case 'card':
         return <CreditCard className="h-5 w-5" />;
+      case 'bank':
+        return <CreditCard className="h-5 w-5" />;
       default:
         return <Wallet className="h-5 w-5" />;
     }
@@ -222,6 +300,8 @@ export default function Billing() {
         return 'bg-orange-500/10 text-orange-600';
       case 'card':
         return 'bg-blue-500/10 text-blue-600';
+      case 'bank':
+        return 'bg-indigo-500/10 text-indigo-600';
       default:
         return 'bg-accent/10 text-accent';
     }
@@ -297,6 +377,27 @@ export default function Billing() {
           </>
         )}
 
+        {type === 'bank' && (
+          <>
+            <div className="grid gap-2">
+              <Label>Bank Name / Account Number</Label>
+              <Input
+                value={formData.account_number}
+                onChange={(e) => setFormData({ ...formData, account_number: e.target.value })}
+                placeholder="Bank name and account number"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label>Account Name</Label>
+              <Input
+                value={formData.account_name}
+                onChange={(e) => setFormData({ ...formData, account_name: e.target.value })}
+                placeholder="Account holder name"
+              />
+            </div>
+          </>
+        )}
+
         {type === 'custom' && (
           <>
             <div className="grid gap-2">
@@ -337,6 +438,131 @@ export default function Billing() {
       </div>
 
       <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Checkout Payment Methods</CardTitle>
+            <CardDescription>Control the payment options shown on the main website checkout</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {paymentMethodsLoading ? (
+              <div className="h-20 flex items-center justify-center">
+                <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium">Cash on Delivery (COD)</p>
+                    <p className="text-sm text-muted-foreground">Customer pays the full amount after delivery</p>
+                  </div>
+                  <Switch
+                    checked={paymentMethods.cod_enabled}
+                    onCheckedChange={(checked) => setPaymentMethods((value) => ({ ...value, cod_enabled: checked }))}
+                  />
+                </div>
+                <Separator />
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-medium">COD Advance</p>
+                      <p className="text-sm text-muted-foreground">Require a partial advance before delivery</p>
+                    </div>
+                    <Switch
+                      checked={paymentMethods.cod_advance_enabled}
+                      onCheckedChange={(checked) => setPaymentMethods((value) => ({ ...value, cod_advance_enabled: checked }))}
+                    />
+                  </div>
+                  {paymentMethods.cod_advance_enabled && (
+                    <div className="space-y-3">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid gap-2">
+                          <Label>Advance Type</Label>
+                          <Select
+                            value={paymentMethods.cod_advance_type}
+                            onValueChange={(value: 'percentage' | 'amount') =>
+                              setPaymentMethods((current) => ({ ...current, cod_advance_type: value }))
+                            }
+                          >
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="percentage">Percentage</SelectItem>
+                              <SelectItem value="amount">Fixed Amount</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="grid gap-2">
+                          <Label>{paymentMethods.cod_advance_type === 'percentage' ? 'Percentage (%)' : 'Amount (BDT)'}</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            max={paymentMethods.cod_advance_type === 'percentage' ? 100 : undefined}
+                            value={paymentMethods.cod_advance_value}
+                            onChange={(event) =>
+                              setPaymentMethods((value) => ({
+                                ...value,
+                                cod_advance_value: Number(event.target.value),
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-muted/50 p-3 text-sm">
+                        <p className="font-medium">Example for an order total of ৳1,000</p>
+                        <p className="mt-1 text-muted-foreground">
+                          Customer pays now: <span className="font-medium text-foreground">
+                            ৳{paymentMethods.cod_advance_type === 'percentage'
+                              ? (1000 * Math.min(100, Math.max(0, Number(paymentMethods.cod_advance_value))) / 100).toFixed(2)
+                              : Math.min(1000, Math.max(0, Number(paymentMethods.cod_advance_value))).toFixed(2)}
+                          </span>
+                        </p>
+                        <p className="text-muted-foreground">
+                          Remaining COD: <span className="font-medium text-foreground">
+                            ৳{paymentMethods.cod_advance_type === 'percentage'
+                              ? (1000 - 1000 * Math.min(100, Math.max(0, Number(paymentMethods.cod_advance_value))) / 100).toFixed(2)
+                              : (1000 - Math.min(1000, Math.max(0, Number(paymentMethods.cod_advance_value)))).toFixed(2)}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <Separator />
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-medium">Manual Online Payment</p>
+                      <p className="text-sm text-muted-foreground">Accept bKash, Nagad, bank transfer or custom proofs</p>
+                    </div>
+                    <Switch
+                      checked={paymentMethods.manual_enabled}
+                      onCheckedChange={(checked) => setPaymentMethods((value) => ({ ...value, manual_enabled: checked }))}
+                    />
+                  </div>
+                  {paymentMethods.manual_enabled && (
+                    <div className="grid gap-2">
+                      <Label>Payment Instructions</Label>
+                      <Input
+                        value={paymentMethods.manual_instructions}
+                        onChange={(event) =>
+                          setPaymentMethods((value) => ({
+                            ...value,
+                            manual_instructions: event.target.value,
+                          }))
+                        }
+                        placeholder="Example: Send money to 01XXXXXXXXX and enter the transaction ID"
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="flex justify-end">
+                  <Button onClick={savePaymentMethods} disabled={paymentMethodsSaving}>
+                    {paymentMethodsSaving ? 'Saving...' : 'Save Payment Methods'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
         {/* Payment Gateways */}
         <Card>
           <CardHeader>
@@ -438,6 +664,7 @@ export default function Billing() {
                   <SelectItem value="bkash">Bkash</SelectItem>
                   <SelectItem value="nagad">Nagad</SelectItem>
                   <SelectItem value="card">Card</SelectItem>
+                  <SelectItem value="bank">Bank Transfer</SelectItem>
                   <SelectItem value="custom">Custom / Other</SelectItem>
                 </SelectContent>
               </Select>

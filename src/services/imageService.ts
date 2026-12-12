@@ -54,6 +54,9 @@ export interface PaymentProof {
   transaction_id: string;
   payer_mobile_number: string;
   screenshot_url: string | null;
+  verification_status?: 'pending' | 'verified' | 'rejected';
+  verification_notes?: string | null;
+  verified_at?: string | null;
   created_at: string;
 }
 

@@ -109,6 +109,30 @@ export default function Orders() {
   const finalAmountToPay = paymentForm.product_total - paymentForm.delivery_discount + paymentForm.delivery_fee;
   const remainingAmount = Math.max(0, finalAmountToPay - paymentForm.paid_amount);
 
+  const updatePaymentVerification = async (status: 'verified' | 'rejected') => {
+    if (!selectedOrder || !isAdmin) return;
+    const { error } = await supabase.rpc('update_payment_proof_verification', {
+      p_order_id: selectedOrder.id,
+      p_status: status,
+      p_notes: status === 'rejected' ? 'Payment proof rejected by administrator' : null,
+    });
+    if (error) {
+      toast({
+        title: 'Verification failed',
+        description: error.message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    toast({
+      title: status === 'verified' ? 'Payment verified' : 'Payment rejected',
+      description: status === 'verified'
+        ? 'The payment proof was verified.'
+        : 'The payment proof was rejected.',
+    });
+    await viewOrderDetails(selectedOrder);
+  };
+
   const copyOrderId = async (orderId: string) => {
     try {
       await navigator.clipboard.writeText(orderId);
@@ -565,6 +589,42 @@ export default function Orders() {
                     <div className="col-span-2 md:col-span-3">
                       <Label className="text-xs text-muted-foreground">Customer Note</Label>
                       <p className="font-medium">{selectedCustomer.note}</p>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+                  <div>
+                    <Label className="text-xs text-muted-foreground">Verification Status</Label>
+                    <Badge
+                      className={cn(
+                        "mt-1",
+                        paymentProof.verification_status === 'verified'
+                          ? "bg-success/10 text-success"
+                          : paymentProof.verification_status === 'rejected'
+                            ? "bg-destructive/10 text-destructive"
+                            : "bg-warning/10 text-warning"
+                      )}
+                    >
+                      {(paymentProof.verification_status || 'pending').toUpperCase()}
+                    </Badge>
+                  </div>
+                  {isAdmin && (paymentProof.verification_status || 'pending') === 'pending' && (
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => updatePaymentVerification('rejected')}
+                      >
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => updatePaymentVerification('verified')}
+                      >
+                        Verify Payment
+                      </Button>
                     </div>
                   )}
                 </div>
