@@ -23,16 +23,16 @@ Then start the development server:
 npm run dev
 ```
 
-## Deploy to Netlify
+## Deploy to Vercel
 
-Connect the GitHub repository `hafizr-dremer/ksuadminpanel` to Netlify. The included `netlify.toml` sets the build command to `npm run build`, publishes `dist`, and rewrites app routes to `index.html` for React Router deep links.
+Import the GitHub repository `hafizr-dremer/ksuadminpanel` into Vercel. The included `vercel.json` sets the build command to `npm run build`, publishes `dist`, and rewrites app routes to `index.html` for React Router deep links.
 
-In Netlify, add these environment variables under **Site configuration → Environment variables**:
+In Vercel, add these environment variables under **Project Settings → Environment Variables** for Production, Preview, and Development:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 
-After the first deploy, add the Netlify site URL to the Supabase project's **Authentication → URL Configuration** site URL and redirect allow list. Supabase Edge Functions and database migrations must be deployed to Supabase separately; they are not deployed by Netlify.
+After the first deploy, add the Vercel site URL to the Supabase project's **Authentication → URL Configuration** site URL and redirect allow list. Supabase Edge Functions and database migrations must be deployed to Supabase separately; Vercel only deploys this frontend.
 
 ## Available scripts
 
